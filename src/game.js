@@ -38,13 +38,14 @@ addEventListener("resize",resize); resize();
 
 function gameScale(){ return Math.max(1,Math.round(cv.height/170)); }   // tam sayı ölçek: pikseller hep kare
 function paintScene(camX,camY,scale,ox,oy,players,coins,me,now,smooth){
+  const room=me?roomAt(me.x,me.y):null;
   // düşük çözünürlükte çiz, tam sayı katıyla büyüt; kamera yine de yumuşak kayar
   const fx=Math.floor(camX), fy=Math.floor(camY), vw=Math.ceil((cv.width-ox)/scale)+2, vh=Math.ceil((cv.height-oy)/scale)+2;
-  const im=renderScene({x:fx,y:fy,w:vw,h:vh},players,coins,me,now);
+  const im=renderScene({x:fx,y:fy,w:vw,h:vh,room},players,coins,me,now);
   ctx.setTransform(1,0,0,1,0,0); ctx.imageSmoothingEnabled=!!smooth;
   ctx.drawImage(im,ox-Math.round((camX-fx)*scale),oy-Math.round((camY-fy)*scale),vw*scale,vh*scale);
   const X=x=>ox+(x-camX)*scale, Y=y=>oy+(y-camY)*scale, u=smooth?9*DPR:11*DPR;
-  for(const L of LABELS){ const x=X(L.x), y=Y(L.y); if(x>-200&&x<cv.width+200&&y>-40&&y<cv.height+40) roundText(L.t,x,y,u,"#ffe2a0","#3a2438"); }
+  if(!room) for(const L of LABELS){ const x=X(L.x), y=Y(L.y); if(x>-200&&x<cv.width+200&&y>-40&&y<cv.height+40) roundText(L.t,x,y,u,"#ffe2a0","#3a2438"); }
   for(const p of players){ const x=X(p.x), y=Y(p.y-32), mine=me&&p.role===me.role; ctx.globalAlpha=p.on===false?.45:1;
     roundText(p.name||ROLE[p.role].name,x,y,u,mine?"#2a1a08":"#f6efe0",mine?"#f0b83e":"#2a2540");
     if(p.sig&&now-p.sigAt<4000) roundText(SIGNAL_TEXT[p.sig],x,y-u*2,u*1.15,"#241018",p.sig==="help"?"#ff7a5c":"#f6efe0");
@@ -61,6 +62,19 @@ function drawArrows(me,players,camX,camY,scale){ // ekran dışındaki arkadaşl
 }
 const PORT=Object.fromEntries(ROLES.map(r=>[r.id,portrait(r.id,30)]));
 const STICK=44; // analog yarıçapı (piksel)
+/* Konumlar için ayrı, kayıp paketi beklemeyen kanal; açılmazsa normal kanal kullanılır */
+function fastChannel(conn,onMsg){ try{ const ch=conn.peerConnection.createDataChannel("hizli",{negotiated:true,id:100,ordered:false,maxRetransmits:0}); ch.onmessage=e=>{ try{ onMsg(JSON.parse(e.data)); }catch(_){} }; conn.fast=ch; }catch(e){ conn.fast=null; } }
+function sendFast(conn,m){ const f=conn.fast; if(f&&f.readyState==="open"){ if(f.bufferedAmount<8000) try{ f.send(JSON.stringify(m)); return; }catch(e){} else return; } try{ if(conn.open) conn.send(m); }catch(e){} }
+/* Arkadaşın hareketi: gelen noktalar kendi saatiyle saklanır, ağ dalgalanmasına göre ayarlanan küçük bir gecikmeyle oynatılır */
+class Track{
+  constructor(){ this.b=[]; this.off=null; this.jit=40; this.delay=120; this.x=this.y=0; this.moving=false; }
+  push(ts,x,y,now){ const n=this.b.length; if(n&&ts<=this.b[n-1].ts) return; const lag=now-ts;
+    this.off=this.off===null||lag<this.off?lag:this.off+.15; this.jit=Math.max(lag-this.off,this.jit*.995);
+    const l=this.b[n-1]; if(l&&Math.hypot(x-l.x,y-l.y)>70) this.b=[]; this.b.push({ts,x,y}); if(this.b.length>40) this.b.shift(); }
+  step(now,dt){ const b=this.b; if(!b.length) return; const want=Math.min(400,Math.max(110,75+this.jit*1.15)); this.delay+=(want-this.delay)*Math.min(1,dt*1.5);
+    const t=now-this.off-this.delay; while(b.length>2&&b[1].ts<=t) b.shift(); const p=b[0], q=b[1]||p, k=q===p?1:Math.max(0,Math.min(1,(t-p.ts)/(q.ts-p.ts)));
+    const nx=p.x+(q.x-p.x)*k, ny=p.y+(q.y-p.y)*k; const mv=Math.hypot(q.x-p.x,q.y-p.y)>.4&&k<1; this.idle=mv?0:(this.idle||0)+dt; this.moving=this.idle<.09; this.x=nx; this.y=ny; }
+}
 const facing=(dx,dy,f)=> !dx&&!dy?f:Math.abs(dx)>Math.abs(dy)*.8?(dx>0?2:3):(dy<0?1:0);
 function moveWithCollision(p,dx,dy){
   const ok=(x,y)=>!(solid(x-4>>4,y-4>>4)||solid(x+4>>4,y-4>>4)||solid(x-4>>4,y+1>>4)||solid(x+4>>4,y+1>>4));
@@ -75,7 +89,7 @@ function steady(fn,ms){ try{ const w=new Worker(URL.createObjectURL(new Blob(["s
 /* ===================================================== */
 let MODE=null;
 const Host = {
-  peer:null, code:null, conns:new Map(), // peerId -> {conn, role}
+  view:{}, peer:null, code:null, conns:new Map(), // peerId -> {conn, role}
   state:null,
   log(t){ const l=$("log"); l.textContent = new Date().toLocaleTimeString("tr-TR")+"  "+t+"\n"+l.textContent.slice(0,3000); },
   fresh(code){ return {code, round:0, players:{}, coins:makeCoins(0), sikke:{}, savedAt:0}; },
@@ -86,7 +100,7 @@ const Host = {
     for(const k in this.state.players) this.state.players[k].on=false;
     this.code=this.state.code; $("hCode").textContent=this.code;
     this.open(0);
-    steady(()=>this.broadcast(),100);
+    steady(()=>this.broadcast(),50);
     setInterval(()=>this.save(),3000);
     this.renderPanel(); requestAnimationFrame(t=>this.draw(t));
   },
@@ -104,7 +118,7 @@ const Host = {
     });
   },
   accept(c){
-    c.on("open",()=>{ this.conns.set(c.peer,{conn:c,role:null}); this.send(c,{t:"roles",taken:this.takenRoles()}); });
+    c.on("open",()=>{ this.conns.set(c.peer,{conn:c,role:null}); fastChannel(c,d=>this.onData(c,d)); this.send(c,{t:"roles",taken:this.takenRoles()}); });
     c.on("data",d=>this.onData(c,d));
     c.on("close",()=>this.drop(c));
     c.on("error",()=>this.drop(c));
@@ -125,7 +139,7 @@ const Host = {
       // aynı rolde eski bağlantı varsa kopar
       for(const [id,o] of this.conns) if(o.role===want && id!==c.peer){ try{o.conn.close();}catch(_){} this.conns.delete(id); }
       const p = P || {role:want, token:d.token, x:START.x+(ROLES.findIndex(r=>r.id===want)-3)*18, y:START.y, f:0};
-      p.name=(d.name||"").slice(0,14); p.on=true; p.token=d.token; p.moving=false;
+      p.name=(d.name||"").slice(0,14); p.on=true; p.token=d.token; p.moving=false; p.ts=0;
       this.state.players[want]=p; e.role=want;
       this.state.sikke[want]=this.state.sikke[want]||0;
       this.send(c,{t:"welcome",role:want,x:p.x,y:p.y,sikke:this.state.sikke[want]});
@@ -135,11 +149,14 @@ const Host = {
     if(!e.role) return;
     const p=this.state.players[e.role];
     if(d.t==="pos"){
-      // hız doğrulaması: çok büyük sıçramaları kabul etme
+      if(!(d.ts>(p.ts||0))) return;   // geç kalan eski paket
       const dist=Math.hypot(d.x-p.x,d.y-p.y);
-      if(dist<60 && !solid(d.x>>4,d.y>>4)){ p.x=d.x; p.y=d.y; }
-      else this.send(c,{t:"fix",x:p.x,y:p.y});
-      p.moving=!!d.m; p.f=d.f&3;
+      if(dist<60 && !solid(d.x>>4,d.y>>4)){ p.x=d.x; p.y=d.y; p.ts=d.ts; p.moving=!!d.m; p.f=d.f&3; }
+      else if(Date.now()-(p.fixAt||0)>150){ p.fixAt=Date.now(); this.send(c,{t:"fix",x:p.x,y:p.y}); }
+    } else if(d.t==="door"){
+      const n=doorNear(p.x,p.y), q=n&&n.id===d.id&&ROOMS.find(k=>k.id===d.id); if(!q) return;
+      const i=ROLES.findIndex(k=>k.id===e.role)-3; if(n.out){ p.x=q.ox; p.y=q.oy+5; p.f=0; } else { p.x=q.ix+i*3; p.y=q.iy-6; p.f=1; }
+      p.fixAt=Date.now(); this.send(c,{t:"fix",x:p.x,y:p.y,door:1,f:p.f}); this.log(ROLE[e.role].name+(n.out?" dışarı çıktı: ":" içeri girdi: ")+q.name);
     } else if(d.t==="sig" && SIGNAL_TEXT[d.s]){
       p.sig=d.s; p.sigAt=Date.now();
       this.log(ROLE[e.role].name+": "+SIGNAL_TEXT[d.s]);
@@ -154,9 +171,9 @@ const Host = {
   },
   broadcast(){
     const now=Date.now();
-    const players=Object.values(this.state.players).map(p=>({role:p.role,name:p.name,x:Math.round(p.x),y:Math.round(p.y),on:p.on,moving:p.moving,f:p.f||0,sig:(p.sig&&now-p.sigAt<4000)?p.sig:null,sigAge:p.sigAt?now-p.sigAt:99999}));
-    const msg={t:"state",players,coins:this.state.coins};
-    for(const {conn,role} of this.conns.values()) if(role) this.send(conn,msg);
+    const players=Object.values(this.state.players).map(p=>({role:p.role,name:p.name,x:Math.round(p.x*10)/10,y:Math.round(p.y*10)/10,ts:p.ts||0,on:p.on,moving:p.moving,f:p.f||0,sig:(p.sig&&now-p.sigAt<4000)?p.sig:null,sigAge:p.sigAt?now-p.sigAt:99999}));
+    const msg={t:"state",n:now,players,coins:this.state.coins};
+    for(const {conn,role} of this.conns.values()) if(role) sendFast(conn,msg);
   },
   save(){ this.state.savedAt=Date.now(); store.set("marti-host-v2",this.state); },
   renderPanel(){
@@ -167,12 +184,12 @@ const Host = {
   draw(now){
     requestAnimationFrame(t=>this.draw(t));
     if(now-(this.last||0)<50) return; this.last=now;   // Mac ekranında bütün şehir, saniyede 20 kare yeter
-    const ox=324*DPR, vw=(X1-X0+2)*T, scale=Math.max((cv.width-ox)/vw,.2), n=Date.now();
+    const ox=324*DPR, vw=(X1-X0+2)*T, scale=Math.max(Math.min((cv.width-ox)/vw,cv.height/(HW*T)),.2), n=Date.now();
     ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle="#12101c"; ctx.fillRect(0,0,cv.width,cv.height);
-    const oy=Math.max(0,(cv.height-H*T*scale)/2);
-    const ps=Object.values(this.state.players).map(p=>({...p,sigAt:p.sig?now-(n-p.sigAt):-1e9}));
+    const oy=Math.max(0,(cv.height-HW*T*scale)/2);
+    const ps=Object.values(this.state.players).map(p=>{ const o=outside(p), v=this.view[p.role]||(this.view[p.role]={x:o.x,y:o.y}), far=Math.hypot(o.x-v.x,o.y-v.y)>80; v.x+=(o.x-v.x)*(far?1:.4); v.y+=(o.y-v.y)*(far?1:.4); return {...p,x:v.x,y:v.y,name:(p.name||ROLE[p.role].name)+(o.in?" (içeride)":""),sigAt:p.sig?now-(n-p.sigAt):-1e9}; });
     paintScene((X0-1)*T,0,scale,ox,oy,ps,this.state.coins,null,now,true);
-    ctx.fillStyle="#12101c"; ctx.fillRect(0,oy+H*T*scale,cv.width,cv.height);
+    ctx.fillStyle="#12101c"; ctx.fillRect(0,oy+HW*T*scale,cv.width,cv.height);
     ctx.fillStyle="#12101c"; ctx.fillRect(0,0,ox,cv.height);
   },
 };
@@ -200,7 +217,7 @@ const Client = {
       }
       const go=()=>{
         const c=this.peer.connect(PREFIX+code,{reliable:true}); this.conn=c;
-        c.on("open",()=>{ this.retry=0; $("hNet").textContent="Bağlı"; $("hNet").className="pill ok"; });
+        c.on("open",()=>{ this.retry=0; this.lastN=0; fastChannel(c,d=>this.onData(d)); $("hNet").textContent="Bağlı"; $("hNet").className="pill ok"; });
         c.on("data",d=>this.onData(d));
         c.on("close",()=>this.netLost());
       };
@@ -225,19 +242,20 @@ const Client = {
       store.set("marti-client-v2",{code:this.code,tok:this.tok,role:d.role,name:this.name});
       this.enter();
     } else if(d.t==="state"){
+      if(!this.joined||d.n<=(this.lastN||0)) return; this.lastN=d.n;
       const seen=new Set();
       for(const p of d.players){
         seen.add(p.role);
         if(p.role===this.role) continue;
-        const o=this.others.get(p.role)||{x:p.x,y:p.y};
-        o.tx=p.x; o.ty=p.y; o.role=p.role; o.name=p.name; o.on=p.on; o.moving=p.moving; o.f=p.f;
+        const o=this.others.get(p.role)||{x:p.x,y:p.y,tr:new Track()};
+        if(p.ts) o.tr.push(p.ts,p.x,p.y,Date.now()); else { o.x=p.x; o.y=p.y; } o.role=p.role; o.name=p.name; o.on=p.on; o.f=p.f;
         if(p.sig && (o.sig!==p.sig || performance.now()-o.sigAt>4000)){ o.sig=p.sig; o.sigAt=performance.now()-p.sigAge; }
         if(!p.sig) o.sig=null;
         this.others.set(p.role,o);
       }
       this.coins=d.coins;
       this.renderTeam(d.players);
-    } else if(d.t==="fix"){ this.me.x=d.x; this.me.y=d.y; }
+    } else if(d.t==="fix"){ this.me.x=d.x; this.me.y=d.y; if(d.door){ this.me.f=d.f; this.doorAt=0; const v=$("fade"); v.style.transition="none"; v.style.opacity=1; v.offsetWidth; v.style.transition="opacity .35s"; v.style.opacity=0; } }
     else if(d.t==="sikke"){ this.sikke=d.n; this.updateMe(); if(navigator.vibrate) navigator.vibrate(20); }
   },
   showRoles(taken){
@@ -268,6 +286,7 @@ const Client = {
     addEventListener("blur",()=>{ this.touch=null; }); document.addEventListener("visibilitychange",()=>{ this.touch=null; });
     addEventListener("pointerdown",down); addEventListener("pointermove",move);
     addEventListener("pointerup",up); addEventListener("pointercancel",up);
+    $("act").onpointerdown=()=>{ const d=this.near; if(d&&performance.now()-(this.doorAt||-1e9)>800){ this.doorAt=performance.now(); this.send({t:"door",id:d.id}); } };
     document.querySelectorAll("#signals button").forEach(b=>b.onpointerdown=()=>{   // yürürken öbür parmakla da çalışsın
       this.send({t:"sig",s:b.dataset.s}); this.me.sig=b.dataset.s; this.me.sigAt=performance.now();
     });
@@ -284,21 +303,24 @@ const Client = {
     if(me.moving) moveWithCollision(me,dx*speed*dt,dy*speed*dt);
     // para toplama isteği (karar oda sahibinde)
     for(const c of this.coins) if(!this.picking.has(c.id) && Math.hypot(c.x-me.x,c.y-me.y)<12){ this.picking.add(c.id); this.send({t:"pick",id:c.id}); }
-    if(now-this.lastSend>66){ this.lastSend=now; this.send({t:"pos",x:Math.round(me.x),y:Math.round(me.y),m:me.moving,f:me.f}); }
+    if(now-this.lastSend>48&&this.conn){ this.lastSend=now; sendFast(this.conn,{t:"pos",ts:Date.now(),x:Math.round(me.x*10)/10,y:Math.round(me.y*10)/10,m:me.moving,f:me.f}); }
     // diğerlerini yumuşak taşı
-    for(const o of this.others.values()){ const k=Math.min(1,dt*10); o.x+=(o.tx-o.x)*k; o.y+=(o.ty-o.y)*k; }
+    const wall=Date.now(); for(const o of this.others.values()) if(o.tr.b.length){ o.tr.step(wall,dt); o.x=o.tr.x; o.y=o.tr.y; o.moving=o.tr.moving; }
+    const dn=doorNear(me.x,me.y), ab=$("act"); if((dn?dn.t:"")!==this.actT){ this.actT=dn?dn.t:""; ab.textContent=this.actT; ab.classList.toggle("hidden",!dn); } this.near=dn;
     // çiz
     const scale=gameScale(), all=[...this.others.values(),{...me,role:this.role,name:this.name,on:true}];
-    const camX=me.x-cv.width/scale/2, camY=me.y-12-cv.height/scale/2;
-    paintScene(camX,camY,scale,0,0,all,this.coins,{...me,role:this.role},now);
-    drawArrows({role:this.role},all,camX,camY,scale);
+    const myRoom=roomAt(me.x,me.y), seen=all.filter(p=>roomAt(p.x,p.y)===myRoom);
+    const vw=cv.width/scale, vh=cv.height/scale; let camX=me.x-vw/2, camY=me.y-12-vh/2;
+    if(myRoom){ const m=10, fit=(c,a,len,v)=>len+2*m<=v?a+len/2-v/2:Math.max(a-m,Math.min(a+len+m-v,c)); camX=fit(camX,myRoom.x,myRoom.w,vw); camY=fit(camY,myRoom.y,myRoom.h,vh); }
+    paintScene(camX,camY,scale,0,0,seen,this.coins,{...me,role:this.role},now);
+    if(!myRoom) drawArrows({role:this.role},all.map(p=>({...p,...outside(p)})),camX,camY,scale);
     this.drawMini(all,now);
   },
   drawMini(all,now){
     const c=$("mini"), g=c.getContext("2d"); if(now-(this.lm||0)<200) return; this.lm=now;
     g.drawImage(MINI,0,0);
     for(const k of this.coins) R(g,"#f0b83e",k.x/T-X0,k.y/T,1,1);
-    for(const p of all){ if(!p.on) continue; const x=p.x/T-X0|0, y=p.y/T|0; R(g,p.role===this.role?"#fff":INK,x-1,y-1,3,3); R(g,ROLE[p.role].color,x,y,1,1); if(p.role!==this.role) R(g,ROLE[p.role].color,x-1,y,3,1),R(g,ROLE[p.role].color,x,y-1,1,3); }
+    for(const p of all){ if(!p.on) continue; const q=outside(p), x=q.x/T-X0|0, y=q.y/T|0; R(g,p.role===this.role?"#fff":INK,x-1,y-1,3,3); R(g,ROLE[p.role].color,x,y,1,1); if(p.role!==this.role) R(g,ROLE[p.role].color,x-1,y,3,1),R(g,ROLE[p.role].color,x,y-1,1,3); }
   },
 };
 

@@ -7,4 +7,4 @@ if not os.path.exists(D+"/font.css"):
             o+="@font-face{font-family:Pixelify;font-weight:%s;src:url(data:font/woff2;base64,%s) format('woff2');unicode-range:%s}\n"%("400 700",base64.b64encode(open(F+f"jersey-15-{n}-{w}-normal.woff2","rb").read()).decode(),u)
     open(D+"/font.css","w").write(o)
 r=lambda n:open(D+"/"+n).read()
-open(D+"/../index.html","w").write(r("head.html").replace("/*FONT*/",r("font.css"))+'<script>\n"use strict";\n'+r("art.js")+r("game.js")+"</script>\n</body>\n</html>\n")
+open(D+"/../index.html","w").write(r("head.html").replace("/*FONT*/",r("font.css"))+'<script>\n"use strict";\n'+r("art.js").replace("//ROOMS//",r("rooms.js"))+r("game.js")+"</script>\n</body>\n</html>\n")

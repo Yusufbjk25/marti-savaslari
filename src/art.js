@@ -1,5 +1,5 @@
 /* ===== PİKSEL ART: her şey kodla çizilir, dışarıdan görsel yok ===== */
-const T=16, W=96, H=50, X0=11, X1=84;
+const T=16, W=96, HW=50, H=68, X0=11, X1=84;
 function mk(w,h){ const c=document.createElement("canvas"); c.width=w; c.height=h; return [c,c.getContext("2d")]; }
 function RNG(s){ return ()=> (s=(s*16807)%2147483647)/2147483647; }
 function R(g,c,x,y,w,h){ g.fillStyle=c; g.fillRect(x|0,y|0,w|0,h|0); }
@@ -208,7 +208,7 @@ function ferry(){ const [c,g]=mk(230,86); const r=RNG(3), L=[];
 
 /* ---------- Harita ---------- */
 const SOL=new Uint8Array(W*H), GND=new Uint8Array(W*H); // zemin: 0 taş, 1 merdiven, 2 deniz, 3 park, 4 rıhtım
-const OBJ=[], LIGHTS=[], LABELS=[], CRITTERS=[];
+const OBJ=[], LIGHTS=[], LABELS=[], CRITTERS=[], DOORS={};
 const solid=(x,y)=> x<0||y<0||x>=W||y>=H||SOL[y*W+x]===1;
 function fill(arr,x,y,w,h,v){ for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++) if(i>=0&&j>=0&&i<W&&j<H) arr[j*W+i]=v; }
 function put(img,x,y,lights,lift=0){ const o={img,x:Math.round(x-img.width/2),y:Math.round(y-img.height),base:y+lift,w:img.width,h:img.height}; OBJ.push(o);
@@ -229,11 +229,11 @@ let START={x:0,y:0};
   for(const row of ROWS){ let x=0; for(const tk of row.s.split(" ")){ const [,k,n]=tk.match(/([a-z]+)(\d+)/), w=+n, y=row.y, d=row.d, cx=(x+w/2)*T, by=(y+d)*T;
       if(k==="h") bld(x,y,w,d);
       else if(k==="s") fill(GND,x,y,w,d,1);
-      else if(k==="okul"){ const b=bld(x,y,w,d,"okul"); LABELS.push({t:"Okul",x:cx,y:by-34}); START={x:cx,y:by+22}; }
-      else if(k==="atolye"){ bld(x,y,w,d,"atolye"); LABELS.push({t:"Atölye",x:cx,y:by-28}); }
-      else if(k==="eczane"){ bld(x,y,w,d,"eczane"); LABELS.push({t:"Eczane",x:cx-6,y:by-26}); }
-      else if(k==="dukkan"){ bld(x,y,w,3,"dukkan"); LABELS.push({t:"Kara Bilge",x:cx,y:by-32-26}); put(P.crate,(x+.6)*T,by-14); put(P.barrel,(x+w-.6)*T,by-12); CRITTERS.push({k:"crow",x:cx-22,y:by-32-40},{k:"crow",x:cx+20,y:by-32-44,f:1}); }
-      else if(k==="galata"){ const t=galata(); fill(SOL,x+4,y+1,4,3,1); put(t.img,cx,(y+4)*T,t.lights); LABELS.push({t:"Galata Kulesi",x:cx,y:(y+4)*T-32}); put(P.table,(x+1.6)*T,(y+4.6)*T); put(P.table,(x+10.4)*T,(y+4.8)*T); put(P.simit,(x+10)*T,(y+1.6)*T); put(TREES[0],(x+1.2)*T,(y+1.4)*T); CRITTERS.push({k:"gull",x:cx-24,y:(y+4)*T-116},{k:"gull",x:cx+22,y:(y+4)*T-116,f:1}); }
+      else if(k==="okul"){ const b=bld(x,y,w,d,"okul"); LABELS.push({t:"Okul",x:cx,y:by-34}); START={x:cx,y:by+22}; DOORS.okul={x:cx,y:by+7}; }
+      else if(k==="atolye"){ bld(x,y,w,d,"atolye"); LABELS.push({t:"Atölye",x:cx,y:by-28}); DOORS.atolye={x:x*T+24,y:by+7}; }
+      else if(k==="eczane"){ bld(x,y,w,d,"eczane"); LABELS.push({t:"Eczane",x:cx-6,y:by-26}); DOORS.eczane={x:cx,y:by+7}; }
+      else if(k==="dukkan"){ bld(x,y,w,3,"dukkan"); LABELS.push({t:"Kara Bilge",x:cx,y:by-32-26}); DOORS.dukkan={x:cx,y:by-32+7}; put(P.crate,(x+.6)*T,by-14); put(P.barrel,(x+w-.6)*T,by-12); CRITTERS.push({k:"crow",x:cx-22,y:by-32-40},{k:"crow",x:cx+20,y:by-32-44,f:1}); }
+      else if(k==="galata"){ const t=galata(); fill(SOL,x+4,y+1,4,3,1); put(t.img,cx,(y+4)*T,t.lights); LABELS.push({t:"Galata Kulesi",x:cx,y:(y+4)*T-32}); DOORS.kule={x:cx,y:(y+4)*T+7}; put(P.table,(x+1.6)*T,(y+4.6)*T); put(P.table,(x+10.4)*T,(y+4.8)*T); put(P.simit,(x+10)*T,(y+1.6)*T); put(TREES[0],(x+1.2)*T,(y+1.4)*T); CRITTERS.push({k:"gull",x:cx-24,y:(y+4)*T-116},{k:"gull",x:cx+22,y:(y+4)*T-116,f:1}); }
       else if(k==="park"){ fill(GND,x,y,w,d,3); put(TREES[1],(x+1.5)*T,(y+1.7)*T); put(TREES[2],(x+6.4)*T,(y+1.6)*T); put(TREES[0],(x+4)*T,(y+3.7)*T); for(const [a,b] of [[1.5,1],[6.4,1],[4,3]]) fill(SOL,x+Math.floor(a),y+b,1,1,1); put(P.table,(x+2)*T,(y+3.6)*T); put(P.table,(x+6.2)*T,(y+3.4)*T); put(P.bush,(x+3.9)*T,(y+1.3)*T); }
       if(k==="a"&&x>=X0&&x<X1){ if(rnd()<.6) put(rnd()<.5?P.crate:P.barrel,x*T+8,(y+1.3+rnd()*2)*T); if(rnd()<.6) put(laundry(w*T,++sd),cx,(y+2)*T,null,30); }
       x+=w; }
@@ -245,7 +245,7 @@ let START={x:0,y:0};
     for(let i=0;i<5;i++) CRITTERS.push({k:rnd()<.75?"gull":"crow",x:(X0+rnd()*(X1-X0))*T,y:sy-row.d*T-4,f:rnd()<.5?1:0});
     for(let q=0;q<3;q++) for(const bx of [X0-1,X1]) put(P.barr,bx*T+8,sy+(q+1)*T);
   }
-  fill(GND,0,36,W,6,4); fill(GND,0,42,W,H-42,2); fill(SOL,0,42,W,H-42,1);
+  fill(GND,0,36,W,6,4); fill(GND,0,42,W,HW-42,2); fill(SOL,0,42,W,H-42,1);
   fill(GND,48,42,6,3,4); fill(SOL,48,42,6,3,0); // iskele
   { const b=building(8,3,777,"iskele"); fill(SOL,56,38,8,3,1); put(b.img,60*T,41*T,b.lights); LABELS.push({t:"Karaköy İskelesi",x:60*T,y:41*T-27}); }
   { const f=ferry(); put(f.img,64*T,47.4*T,f.lights); }
@@ -259,20 +259,22 @@ let START={x:0,y:0};
   OBJ.sort((a,b)=>a.base-b.base);
 })();
 function laundry(w,seed){ const r=RNG(seed*13+5); return prop(w+4,22,g=>{ R(g,"#d8d2c4",1,2,w+2,1); for(let x=4;x<w-6;x+=9){ const c=["#e9e2d0","#c2453a","#4f7fb0","#e0b34a","#7fae7a"][r()*5|0]; R(g,c,x,3,7,9+(r()*6|0)); R(g,shade(c,-.2),x+5,3,2,8); } }); }
+//ROOMS//
 /* Zemin tek seferde çizilir */
 const GROUND=(function(){ const [c,g]=mk(W*T,H*T), rnd=RNG(77);
   R(g,"#5f6d74",0,0,W*T,H*T);
   for(let i=0;i<W*H*9;i++){ const x=rnd()*W*T|0, y=((rnd()*36*T/4)|0)*4, w=3+(rnd()*4|0), k=rnd(), col=k<.4?"#6f7f84":k<.62?"#7f9092":k<.8?"#566269":k<.93?"#8a7f74":"#93a5a3"; R(g,col,x,y,w,3); R(g,shade(col,.18),x,y,w-1,1); R(g,"#46515a",x,y+3,w,1); }
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){ const v=GND[y*W+x], px=x*T, py=y*T;
+  for(let y=0;y<HW;y++)for(let x=0;x<W;x++){ const v=GND[y*W+x], px=x*T, py=y*T;
     if(v===1) for(let q=0;q<16;q+=4){ R(g,"#a39d92",px,py+q,T,2); R(g,"#6e6a68",px,py+q+2,T,1); R(g,"#3f3f4a",px,py+q+3,T,1); if(rnd()<.3) R(g,"#c4bdae",px+rnd()*12,py+q,3,1); }
     else if(v===3){ R(g,"#3f6e52",px,py,T,T); for(let q=0;q<9;q++) R(g,["#4f8560","#33604a","#62996a"][rnd()*3|0],px+rnd()*15,py+rnd()*14,1,2); if(rnd()<.3) R(g,rnd()<.5?"#f0d060":"#e88a9a",px+rnd()*14,py+rnd()*14,1,1); }
     else if(v===4){ R(g,(x>>1)+(y>>1)&1?"#7d7a80":"#75727a",px,py,T,T); if(!(y&1)) R(g,"#5b5964",px,py,T,1); if(!((x+(y>>1&1))&1)) R(g,"#5b5964",px,py,1,T); if(rnd()<.4) R(g,"#8f8c90",px+rnd()*12,py+rnd()*14,3,1); }
     else if(v===2){ R(g,"#1f4a66",px,py,T,T); if(rnd()<.6) R(g,"#285a78",px+rnd()*8,py+rnd()*15,7,1); }
   }
-  for(let y=1;y<H;y++)for(let x=0;x<W;x++){ const v=GND[y*W+x], a=GND[(y-1)*W+x]; // kaldırım ve rıhtım kenarı
+  for(let y=1;y<HW;y++)for(let x=0;x<W;x++){ const v=GND[y*W+x], a=GND[(y-1)*W+x]; // kaldırım ve rıhtım kenarı
     if(v===2&&a===4){ R(g,"#a39d96",x*T,y*T-3,T,2); R(g,"#4a4854",x*T,y*T,T,9); R(g,"#35343f",x*T,y*T+9,T,2); if(x%3===0) R(g,"#2b2a36",x*T+6,y*T,3,8); }
     if(v===0&&SOL[(y-1)*W+x]&&!SOL[y*W+x]){ R(g,"#8f8b92",x*T,y*T,T,6); R(g,"#a7a3a8",x*T,y*T,T,1); R(g,"#4b4a56",x*T,y*T+6,T,1); if(x&1) R(g,"#6f6c76",x*T,y*T,1,6); } }
   for(let i=0;i<46;i++){ const x=(X0+rnd()*(X1-X0))*T|0, y=(8+rnd()*27)*T|0; if(solid(x>>4,y>>4)||GND[(y>>4)*W+(x>>4)]) continue; const w=8+rnd()*12|0; R(g,"#3f5f78",x,y,w,3); R(g,"#3f5f78",x+2,y-1,w-4,5); R(g,"#7fa6bd",x+3,y,w>>1,1); } // su birikintisi
+  paintRooms(g);
   return c; })();
 const MINI=(function(){ const [c,g]=mk(X1-X0,42); for(let y=0;y<42;y++)for(let x=X0;x<X1;x++) R(g,SOL[y*W+x]?"#2c2740":GND[y*W+x]===3?"#4f8560":GND[y*W+x]===2?"#1f4a66":"#8f9a9c",x-X0,y,1,1); return c; })();
 
@@ -284,7 +286,7 @@ const GLOW=["#ffb45e","#b478ff","#5dffae"].map(col=>{ const [c,g]=mk(64,64); con
 /* ---------- Sahne ---------- */
 const [BUF,bg]=mk(8,8), [LIT,lg]=mk(8,8);
 function renderScene(view,players,coins,meP,now){ // view: x,y (sol üst, tam sayı), w,h
-  const {x:vx,y:vy,w:vw,h:vh}=view;
+  const {x:vx,y:vy,w:vw,h:vh}=view, room=view.room||null;
   if(BUF.width!==vw||BUF.height!==vh){ BUF.width=LIT.width=vw; BUF.height=LIT.height=vh; }
   bg.imageSmoothingEnabled=false; bg.globalAlpha=1; bg.globalCompositeOperation="source-over"; R(bg,"#171b2c",0,0,vw,vh); bg.drawImage(GROUND,-vx,-vy);
   const inV=(x,y,w,h)=> x<vx+vw&&x+w>vx&&y<vy+vh&&y+h>vy;
@@ -293,7 +295,7 @@ function renderScene(view,players,coins,meP,now){ // view: x,y (sol üst, tam sa
   const list=[]; for(const o of OBJ) if(inV(o.x,o.y,o.w,o.h)) list.push([o.base,0,o]);
   for(const c of coins) if(inV(c.x-8,c.y-12,16,16)) list.push([c.y,1,c]);
   for(const p of players) if(inV(p.x-20,p.y-40,40,50)) list.push([p.y,2,p]);
-  for(const k of CRITTERS) if(inV(k.x-8,k.y-14,16,16)) list.push([k.k==="cat"||k.y>41*T?k.y:k.y+T*7,3,k]);
+  for(const k of CRITTERS) if(inV(k.x-8,k.y-14,16,16)) list.push([k.z?k.y+90:k.k==="cat"||k.y>41*T?k.y:k.y+T*7,3,k]);
   list.sort((a,b)=>a[0]-b[0]);
   for(const [,t,o] of list){
     if(t===0){ if(meP&&o.base>meP.y+2&&o.h>40&&meP.x>o.x-2&&meP.x<o.x+o.w+2&&meP.y-22>o.y&&meP.y-6<o.y+o.h) bg.globalAlpha=.45; bg.drawImage(o.img,o.x-vx,o.y-vy); bg.globalAlpha=1; }
@@ -302,12 +304,13 @@ function renderScene(view,players,coins,meP,now){ // view: x,y (sol üst, tam sa
     else { const im=o.k==="cat"?CATS[o.v]:o.k==="gull"?GULL:CROW, hop=Math.sin(now/500+o.x)>.93?1:0; bg.save(); bg.translate(Math.round(o.x-vx),Math.round(o.y-vy)-hop); if(o.f) bg.scale(-1,1); bg.drawImage(im,-(im.width>>1),-im.height); bg.restore(); }
   }
   // gece: çarpma katmanı, lambalar aydınlatır
-  lg.globalCompositeOperation="source-over"; R(lg,"#6a7aae",0,0,vw,vh); lg.globalCompositeOperation="lighter";
+  lg.globalCompositeOperation="source-over"; R(lg,room?room.amb:"#6a7aae",0,0,vw,vh); lg.globalCompositeOperation="lighter";
   for(const l of LIGHTS) if(inV(l.x-l.r,l.y-l.r,l.r*2,l.r*2)){ lg.globalAlpha=l.r>40?.62+.03*Math.sin(now/170+l.x):.85; lg.drawImage(GLOW[l.k],Math.round(l.x-l.r-vx),Math.round(l.y-l.r-vy),l.r*2,l.r*2); }
   lg.globalAlpha=.3; for(const p of players) if(p.on&&inV(p.x-26,p.y-36,52,52)) lg.drawImage(GLOW[0],Math.round(p.x-26-vx),Math.round(p.y-36-vy),52,52);
   lg.globalAlpha=1; bg.globalCompositeOperation="multiply"; bg.drawImage(LIT,0,0);
   bg.globalCompositeOperation="lighter"; bg.globalAlpha=.13; for(const l of LIGHTS) if(l.r>20&&inV(l.x-l.r,l.y-l.r,l.r*2,l.r*2)) bg.drawImage(GLOW[l.k],Math.round(l.x-l.r-vx),Math.round(l.y-l.r-vy),l.r*2,l.r*2);
   bg.globalCompositeOperation="source-over";
+  if(room){ bg.globalAlpha=1; const a=Math.round(room.x-vx), b=Math.round(room.y-vy), c="#0b0912"; R(bg,c,0,0,vw,b); R(bg,c,0,b+room.h,vw,vh); R(bg,c,0,0,a,vh); R(bg,c,a+room.w,0,vw,vh); return BUF; }
   // yağmur
   const n=Math.min(260,vw*vh/650|0); bg.globalAlpha=.42; bg.fillStyle="#b9d4ea";
   for(let i=0;i<n;i++){ const hx=Math.abs(Math.sin(i*12.9898)*43758.5)%1, hy=Math.abs(Math.sin(i*78.233)*12543.7)%1, s=.15+hx*hy*.14, y=(hy*(vh+20)+now*s-vy)%(vh+20), x=(hx*vw-now*.02-vx)%vw; bg.fillRect((x+vw)%vw|0,((y+vh+20)%(vh+20)|0)-10,1,5+i%4); }
