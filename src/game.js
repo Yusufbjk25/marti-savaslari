@@ -60,6 +60,7 @@ function drawArrows(me,players,camX,camY,scale){ // ekran dışındaki arkadaşl
     ctx.imageSmoothingEnabled=false; ctx.drawImage(PORT[p.role],ax-s/2,ay-s/2,s,s); }
 }
 const PORT=Object.fromEntries(ROLES.map(r=>[r.id,portrait(r.id,30)]));
+const STICK=44; // analog yarıçapı (piksel)
 const facing=(dx,dy,f)=> !dx&&!dy?f:Math.abs(dx)>Math.abs(dy)*.8?(dx>0?2:3):(dy<0?1:0);
 function moveWithCollision(p,dx,dy){
   const ok=(x,y)=>!(solid(x-4>>4,y-4>>4)||solid(x+4>>4,y-4>>4)||solid(x-4>>4,y+1>>4)||solid(x+4>>4,y+1>>4));
@@ -259,22 +260,24 @@ const Client = {
     ROLES.forEach((r,i)=>{ const p=players.find(q=>q.role===r.id); t.children[i].className=p&&p.on?"":"off"; });
   },
   bindInput(){
-    // ekranın herhangi bir yerine basılı tut: karakter o yöne yürür
-    const down=e=>{ if(e.target.closest&&e.target.closest("#signals")) return; this.touch={id:e.pointerId,x:e.clientX,y:e.clientY}; };
-    const move=e=>{ if(this.touch&&this.touch.id===e.pointerId){ this.touch.x=e.clientX; this.touch.y=e.clientY; } };
+    // görünmez analog: sol yarıda parmağın değdiği yer merkez olur, kaydırdığın yöne yürür
+    const down=e=>{ if(this.touch||e.clientX>innerWidth*.5||(e.target.closest&&e.target.closest("button"))) return; this.touch={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:e.clientX,y:e.clientY}; };
+    const move=e=>{ const t=this.touch; if(!t||t.id!==e.pointerId) return; t.x=e.clientX; t.y=e.clientY;
+      const vx=t.x-t.ox, vy=t.y-t.oy, l=Math.hypot(vx,vy); if(l>STICK){ t.ox=t.x-vx/l*STICK; t.oy=t.y-vy/l*STICK; } }; // merkez parmağı takip eder, geri dönüş hızlı olur
     const up=e=>{ if(this.touch&&this.touch.id===e.pointerId) this.touch=null; };
+    addEventListener("blur",()=>{ this.touch=null; }); document.addEventListener("visibilitychange",()=>{ this.touch=null; });
     addEventListener("pointerdown",down); addEventListener("pointermove",move);
     addEventListener("pointerup",up); addEventListener("pointercancel",up);
-    document.querySelectorAll("#signals button").forEach(b=>b.onclick=()=>{
+    document.querySelectorAll("#signals button").forEach(b=>b.onpointerdown=()=>{   // yürürken öbür parmakla da çalışsın
       this.send({t:"sig",s:b.dataset.s}); this.me.sig=b.dataset.s; this.me.sigAt=performance.now();
     });
   },
   tick(dt,now){
     const r=ROLE[this.role], me=this.me;
     let dx=0,dy=0;
-    if(this.touch){ // yön, karakterin ekrandaki yerine göre
-      const vx=this.touch.x-innerWidth/2, vy=this.touch.y-innerHeight/2, len=Math.hypot(vx,vy);
-      if(len>24){ dx=vx/len; dy=vy/len; }
+    if(this.touch){
+      const vx=this.touch.x-this.touch.ox, vy=this.touch.y-this.touch.oy, len=Math.hypot(vx,vy);
+      if(len>7){ const k=Math.min(1,.45+.55*len/STICK); dx=vx/len*k; dy=vy/len*k; } // az kaydır: yavaş, çok kaydır: hızlı
     }
     const speed=52+r.hiz*3.5;
     me.moving = dx!==0||dy!==0; me.f=facing(dx,dy,me.f);
