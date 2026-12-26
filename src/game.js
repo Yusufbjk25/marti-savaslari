@@ -1,0 +1,320 @@
+/* ---------- Sabitler ---------- */
+const ROLES = [
+  {id:"kavgaci",  name:"Kavgacı",   color:"#e86a4a", hiz:9},
+  {id:"cansimidi",name:"Can simidi",color:"#f2d15b", hiz:9},
+  {id:"metalci",  name:"Metalci",   color:"#9aa7b4", hiz:7},
+  {id:"haritaci", name:"Haritacı",  color:"#6cc3a0", hiz:11},
+  {id:"lafebesi", name:"Laf ebesi", color:"#c88be8", hiz:9},
+  {id:"elicabuk", name:"Eli çabuk", color:"#5aa3e8", hiz:14},
+  {id:"firca",    name:"Fırça",     color:"#f28cb1", hiz:9},
+];
+const ROLE = Object.fromEntries(ROLES.map(r=>[r.id,r]));
+const PREFIX = "marti-savaslari-";
+const SIGNAL_TEXT = {follow:"Beni takip et", help:"Yardım!", wait:"Burada bekle"};
+
+function freeSpot(i){
+  if(!freeSpot.s){ freeSpot.s=[]; for(let y=7;y<41;y++)for(let x=X0+1;x<X1-1;x++) if(!solid(x,y)&&!solid(x,y-1)&&GND[y*W+x]!==1) freeSpot.s.push([x,y]); }
+  const s=freeSpot.s[(i*197+13)%freeSpot.s.length]; return {x:s[0]*T+T/2,y:s[1]*T+T/2};
+}
+function makeCoins(round){ const c=[]; for(let i=0;i<10;i++){ const p=freeSpot(i*7+round*31); c.push({id:round*100+i,x:p.x,y:p.y}); } return c; }
+
+/* ---------- Ekran yardımcıları ---------- */
+const $ = id=>document.getElementById(id);
+function show(id){ ["sStart","sJoin","sRole"].forEach(s=>$(s).classList.toggle("hidden",s!==id)); }
+function hideScreens(){ ["sStart","sJoin","sRole"].forEach(s=>$(s).classList.add("hidden")); }
+const store = { get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } },
+                set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} } };
+function randCode(){ const a="ABCDEFGHJKLMNPRSTUVYZ"; let s=""; for(let i=0;i<4;i++) s+=a[Math.floor(Math.random()*a.length)]; return s; }
+function token(){ return Math.random().toString(36).slice(2)+Date.now().toString(36); }
+function peerReady(cb){ if (window.Peer) cb(); else setTimeout(()=>peerReady(cb),100); }
+let wakeLock=null; async function keepAwake(){ try{ wakeLock = await navigator.wakeLock.request("screen"); }catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && (MODE)) keepAwake(); });
+
+/* ---------- Çizim ---------- */
+const cv=$("cv"), ctx=cv.getContext("2d");
+let DPR=1;
+function resize(){ DPR=Math.min(window.devicePixelRatio||1,2); cv.width=innerWidth*DPR; cv.height=innerHeight*DPR; ctx.imageSmoothingEnabled=false; }
+addEventListener("resize",resize); resize();
+
+function gameScale(){ return Math.max(1,Math.round(cv.height/170)); }   // tam sayı ölçek: pikseller hep kare
+function paintScene(camX,camY,scale,ox,oy,players,coins,me,now,smooth){
+  // düşük çözünürlükte çiz, tam sayı katıyla büyüt; kamera yine de yumuşak kayar
+  const fx=Math.floor(camX), fy=Math.floor(camY), vw=Math.ceil((cv.width-ox)/scale)+2, vh=Math.ceil((cv.height-oy)/scale)+2;
+  const im=renderScene({x:fx,y:fy,w:vw,h:vh},players,coins,me,now);
+  ctx.setTransform(1,0,0,1,0,0); ctx.imageSmoothingEnabled=!!smooth;
+  ctx.drawImage(im,ox-Math.round((camX-fx)*scale),oy-Math.round((camY-fy)*scale),vw*scale,vh*scale);
+  const X=x=>ox+(x-camX)*scale, Y=y=>oy+(y-camY)*scale, u=smooth?9*DPR:11*DPR;
+  for(const L of LABELS){ const x=X(L.x), y=Y(L.y); if(x>-200&&x<cv.width+200&&y>-40&&y<cv.height+40) roundText(L.t,x,y,u,"#ffe2a0","#3a2438"); }
+  for(const p of players){ const x=X(p.x), y=Y(p.y-32), mine=me&&p.role===me.role; ctx.globalAlpha=p.on===false?.45:1;
+    roundText(p.name||ROLE[p.role].name,x,y,u,mine?"#2a1a08":"#f6efe0",mine?"#f0b83e":"#2a2540");
+    if(p.sig&&now-p.sigAt<4000) roundText(SIGNAL_TEXT[p.sig],x,y-u*2,u*1.15,"#241018",p.sig==="help"?"#ff7a5c":"#f6efe0");
+    ctx.globalAlpha=1; }
+}
+function drawArrows(me,players,camX,camY,scale){ // ekran dışındaki arkadaşların yüzü kenarda
+  const cx=cv.width/2, cy=cv.height/2, m=30*DPR;
+  for(const p of players){ if(p.role===me.role||!p.on) continue;
+    const dx=(p.x-camX)*scale-cx, dy=(p.y-14-camY)*scale-cy; if(Math.abs(dx)<cx-10&&Math.abs(dy)<cy-10) continue;
+    const k=Math.min((cx-m)/Math.abs(dx||1),(cy-m)/Math.abs(dy||1)), ax=Math.round(cx+dx*k), ay=Math.round(cy+dy*k), s=26*DPR, a=Math.atan2(dy,dx);
+    ctx.fillStyle=p.sig?"#fff":ROLE[p.role].color; ctx.beginPath(); ctx.moveTo(ax+Math.cos(a)*24*DPR,ay+Math.sin(a)*24*DPR); ctx.lineTo(ax+Math.cos(a+1)*15*DPR,ay+Math.sin(a+1)*15*DPR); ctx.lineTo(ax+Math.cos(a-1)*15*DPR,ay+Math.sin(a-1)*15*DPR); ctx.fill();
+    ctx.fillRect(ax-s/2-2*DPR,ay-s/2-2*DPR,s+4*DPR,s+4*DPR); ctx.fillStyle="#2a2540"; ctx.fillRect(ax-s/2,ay-s/2,s,s);
+    ctx.imageSmoothingEnabled=false; ctx.drawImage(PORT[p.role],ax-s/2,ay-s/2,s,s); }
+}
+const PORT=Object.fromEntries(ROLES.map(r=>[r.id,portrait(r.id,30)]));
+const facing=(dx,dy,f)=> !dx&&!dy?f:Math.abs(dx)>Math.abs(dy)*.8?(dx>0?2:3):(dy<0?1:0);
+function moveWithCollision(p,dx,dy){
+  const ok=(x,y)=>!(solid(x-4>>4,y-4>>4)||solid(x+4>>4,y-4>>4)||solid(x-4>>4,y+1>>4)||solid(x+4>>4,y+1>>4));
+  if(ok(p.x+dx,p.y)) p.x+=dx;
+  if(ok(p.x,p.y+dy)) p.y+=dy;
+}
+/* Mac'te sekme arkada kalsa bile saat yavaşlamasın diye zamanlayıcı ayrı iş parçacığında */
+function steady(fn,ms){ try{ const w=new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),"+ms+")"]))); w.onmessage=fn; w.onerror=()=>setInterval(fn,ms); }catch(e){ setInterval(fn,ms); } }
+
+/* ===================================================== */
+/*  ODA SAHİBİ (Mac): durumu tutar, doğrular, dağıtır     */
+/* ===================================================== */
+let MODE=null;
+const Host = {
+  peer:null, code:null, conns:new Map(), // peerId -> {conn, role}
+  state:null,
+  log(t){ const l=$("log"); l.textContent = new Date().toLocaleTimeString("tr-TR")+"  "+t+"\n"+l.textContent.slice(0,3000); },
+  fresh(code){ return {code, round:0, players:{}, coins:makeCoins(0), sikke:{}, savedAt:0}; },
+  start(resume){
+    MODE="host"; hideScreens(); $("hostPanel").classList.remove("hidden"); keepAwake();
+    const saved = store.get("marti-host-v2",null);
+    this.state = (resume && saved) ? saved : this.fresh(randCode());
+    for(const k in this.state.players) this.state.players[k].on=false;
+    this.code=this.state.code; $("hCode").textContent=this.code;
+    this.open(0);
+    steady(()=>this.broadcast(),100);
+    setInterval(()=>this.save(),3000);
+    this.renderPanel(); requestAnimationFrame(t=>this.draw(t));
+  },
+  open(tries){
+    peerReady(()=>{
+      this.peer = new Peer(PREFIX+this.code,{debug:1});
+      this.peer.on("open",()=>{ $("hStatus").textContent="Oda açık. Telefonlardan bu kodla girin."; this.log("Oda açıldı: "+this.code); });
+      this.peer.on("connection",c=>this.accept(c));
+      this.peer.on("disconnected",()=>{ $("hStatus").textContent="Bağlantı servisi koptu, yeniden bağlanıyor…"; try{ this.peer.reconnect(); }catch(e){} });
+      this.peer.on("error",e=>{
+        this.log("Hata: "+e.type);
+        if(e.type==="unavailable-id"){ $("hStatus").textContent="Kod hâlâ meşgul, birkaç saniye içinde tekrar deneniyor…"; this.peer.destroy(); if(tries<10) setTimeout(()=>this.open(tries+1),4000); }
+        else if(e.type==="network"||e.type==="server-error"||e.type==="socket-error"){ $("hStatus").textContent="İnternet sorunu, tekrar deneniyor…"; setTimeout(()=>{ try{ this.peer.reconnect(); }catch(_){} },3000); }
+      });
+    });
+  },
+  accept(c){
+    c.on("open",()=>{ this.conns.set(c.peer,{conn:c,role:null}); this.send(c,{t:"roles",taken:this.takenRoles()}); });
+    c.on("data",d=>this.onData(c,d));
+    c.on("close",()=>this.drop(c));
+    c.on("error",()=>this.drop(c));
+  },
+  drop(c){
+    const e=this.conns.get(c.peer); this.conns.delete(c.peer);
+    if(e&&e.role&&this.state.players[e.role]){ this.state.players[e.role].on=false; this.log(ROLE[e.role].name+" bağlantısı koptu"); this.renderPanel(); }
+  },
+  takenRoles(){ return Object.values(this.state.players).filter(p=>p.on).map(p=>p.role); },
+  send(c,m){ try{ if(c.open) c.send(m); }catch(e){} },
+  onData(c,d){
+    const e=this.conns.get(c.peer); if(!e||!d||typeof d!=="object") return;
+    if(d.t==="join"){
+      const want=d.role, P=this.state.players[want];
+      if(!ROLE[want]) return;
+      if(P && P.on && P.token!==d.token){ this.send(c,{t:"deny",reason:"Bu rol alınmış.",taken:this.takenRoles()}); return; }
+      if(P && !P.on && P.token!==d.token && P.token){ this.send(c,{t:"deny",reason:"Bu rol başka birine ait. Ona ait telefonla girilmeli.",taken:this.takenRoles()}); return; }
+      // aynı rolde eski bağlantı varsa kopar
+      for(const [id,o] of this.conns) if(o.role===want && id!==c.peer){ try{o.conn.close();}catch(_){} this.conns.delete(id); }
+      const p = P || {role:want, token:d.token, x:START.x+(ROLES.findIndex(r=>r.id===want)-3)*18, y:START.y, f:0};
+      p.name=(d.name||"").slice(0,14); p.on=true; p.token=d.token; p.moving=false;
+      this.state.players[want]=p; e.role=want;
+      this.state.sikke[want]=this.state.sikke[want]||0;
+      this.send(c,{t:"welcome",role:want,x:p.x,y:p.y,sikke:this.state.sikke[want]});
+      this.log((P?"Geri döndü: ":"Katıldı: ")+ROLE[want].name+(p.name?" ("+p.name+")":""));
+      this.renderPanel(); return;
+    }
+    if(!e.role) return;
+    const p=this.state.players[e.role];
+    if(d.t==="pos"){
+      // hız doğrulaması: çok büyük sıçramaları kabul etme
+      const dist=Math.hypot(d.x-p.x,d.y-p.y);
+      if(dist<60 && !solid(d.x>>4,d.y>>4)){ p.x=d.x; p.y=d.y; }
+      else this.send(c,{t:"fix",x:p.x,y:p.y});
+      p.moving=!!d.m; p.f=d.f&3;
+    } else if(d.t==="sig" && SIGNAL_TEXT[d.s]){
+      p.sig=d.s; p.sigAt=Date.now();
+      this.log(ROLE[e.role].name+": "+SIGNAL_TEXT[d.s]);
+    } else if(d.t==="pick"){
+      // aynı parayı iki kişi alırsa yalnız ilk gelen kazanır
+      const i=this.state.coins.findIndex(k=>k.id===d.id);
+      if(i>=0 && Math.hypot(this.state.coins[i].x-p.x,this.state.coins[i].y-p.y)<24){
+        this.state.coins.splice(i,1); this.state.sikke[e.role]=(this.state.sikke[e.role]||0)+1;
+        this.send(c,{t:"sikke",n:this.state.sikke[e.role]}); this.renderPanel();
+      }
+    }
+  },
+  broadcast(){
+    const now=Date.now();
+    const players=Object.values(this.state.players).map(p=>({role:p.role,name:p.name,x:Math.round(p.x),y:Math.round(p.y),on:p.on,moving:p.moving,f:p.f||0,sig:(p.sig&&now-p.sigAt<4000)?p.sig:null,sigAge:p.sigAt?now-p.sigAt:99999}));
+    const msg={t:"state",players,coins:this.state.coins};
+    for(const {conn,role} of this.conns.values()) if(role) this.send(conn,msg);
+  },
+  save(){ this.state.savedAt=Date.now(); store.set("marti-host-v2",this.state); },
+  renderPanel(){
+    $("hPlayers").innerHTML = ROLES.map(r=>{ const p=this.state.players[r.id];
+      const st = !p?"boş":p.on?"bağlı":"koptu";
+      return `<li class="${p&&p.on?"":"off"}"><span class="dot" style="background:${r.color}"></span><b>${r.name}</b>&nbsp;<span>${p&&p.name?p.name:""}</span><span style="margin-left:auto">${st} · ${this.state.sikke[r.id]||0} sikke</span></li>`; }).join("");
+  },
+  draw(now){
+    requestAnimationFrame(t=>this.draw(t));
+    if(now-(this.last||0)<50) return; this.last=now;   // Mac ekranında bütün şehir, saniyede 20 kare yeter
+    const ox=324*DPR, vw=(X1-X0+2)*T, scale=Math.max((cv.width-ox)/vw,.2), n=Date.now();
+    ctx.setTransform(1,0,0,1,0,0); ctx.fillStyle="#12101c"; ctx.fillRect(0,0,cv.width,cv.height);
+    const oy=Math.max(0,(cv.height-H*T*scale)/2);
+    const ps=Object.values(this.state.players).map(p=>({...p,sigAt:p.sig?now-(n-p.sigAt):-1e9}));
+    paintScene((X0-1)*T,0,scale,ox,oy,ps,this.state.coins,null,now,true);
+    ctx.fillStyle="#12101c"; ctx.fillRect(0,oy+H*T*scale,cv.width,cv.height);
+    ctx.fillStyle="#12101c"; ctx.fillRect(0,0,ox,cv.height);
+  },
+};
+$("bBackup").onclick=()=>{ Host.save(); const b=new Blob([JSON.stringify(Host.state,null,1)],{type:"application/json"}); const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download="marti-yedek-"+Host.code+".json"; a.click(); };
+$("bReset").onclick=()=>{ Host.state.round++; Host.state.coins=makeCoins(Host.state.round); Host.log("Paralar yenilendi"); };
+
+/* ===================================================== */
+/*  OYUNCU (telefon)                                      */
+/* ===================================================== */
+const Client = {
+  peer:null, conn:null, code:null, name:"", role:null, tok:null,
+  me:{x:START.x,y:START.y,moving:false,f:0}, others:new Map(), coins:[], sikke:0,
+  touch:null, lastSend:0, picking:new Set(), retry:0, joined:false,
+  connect(code,name){
+    MODE="client"; this.code=code; this.name=name;
+    const saved=store.get("marti-client-v2",null);
+    this.tok = (saved && saved.code===code) ? saved.tok : token();
+    this.role = (saved && saved.code===code) ? saved.role : null;
+    $("mJoin").textContent="Bağlanıyor…";
+    peerReady(()=>{
+      if(!this.peer || this.peer.destroyed){
+        this.peer=new Peer({debug:1});
+        this.peer.on("error",e=>{ if(e.type==="peer-unavailable" && !this.joined){ $("mJoin").textContent="Bu kodla açık oda yok. Mac'te oda açık mı?"; } else this.netLost(); });
+        this.peer.on("disconnected",()=>{ try{ this.peer.reconnect(); }catch(_){} });
+      }
+      const go=()=>{
+        const c=this.peer.connect(PREFIX+code,{reliable:true}); this.conn=c;
+        c.on("open",()=>{ this.retry=0; $("hNet").textContent="Bağlı"; $("hNet").className="pill ok"; });
+        c.on("data",d=>this.onData(d));
+        c.on("close",()=>this.netLost());
+      };
+      if(this.peer.open) go(); else this.peer.once("open",go);
+    });
+  },
+  netLost(){
+    $("hNet").textContent="Bağlantı koptu, yeniden bağlanıyor…"; $("hNet").className="pill";
+    if(this.retry++<20) setTimeout(()=>{ if(!this.conn||!this.conn.open) this.connect(this.code,this.name); },2000);
+  },
+  pickRole(role){ this.role=role; this.send({t:"join",role,name:this.name,token:this.tok}); },
+  send(m){ try{ if(this.conn&&this.conn.open) this.conn.send(m); }catch(e){} },
+  onData(d){
+    if(d.t==="roles"){
+      // daha önce bu odada rol aldıysak doğrudan geri dön
+      if(this.role){ this.pickRole(this.role); return; }
+      this.showRoles(d.taken);
+    } else if(d.t==="deny"){
+      this.role=null; $("mRole").textContent=d.reason; this.showRoles(d.taken);
+    } else if(d.t==="welcome"){
+      this.role=d.role; this.me.x=d.x; this.me.y=d.y; this.sikke=d.sikke;
+      store.set("marti-client-v2",{code:this.code,tok:this.tok,role:d.role,name:this.name});
+      this.enter();
+    } else if(d.t==="state"){
+      const seen=new Set();
+      for(const p of d.players){
+        seen.add(p.role);
+        if(p.role===this.role) continue;
+        const o=this.others.get(p.role)||{x:p.x,y:p.y};
+        o.tx=p.x; o.ty=p.y; o.role=p.role; o.name=p.name; o.on=p.on; o.moving=p.moving; o.f=p.f;
+        if(p.sig && (o.sig!==p.sig || performance.now()-o.sigAt>4000)){ o.sig=p.sig; o.sigAt=performance.now()-p.sigAge; }
+        if(!p.sig) o.sig=null;
+        this.others.set(p.role,o);
+      }
+      this.coins=d.coins;
+      this.renderTeam(d.players);
+    } else if(d.t==="fix"){ this.me.x=d.x; this.me.y=d.y; }
+    else if(d.t==="sikke"){ this.sikke=d.n; this.updateMe(); if(navigator.vibrate) navigator.vibrate(20); }
+  },
+  showRoles(taken){
+    show("sRole");
+    $("roles").innerHTML = ROLES.map(r=>`<button data-r="${r.id}" ${taken.includes(r.id)?"disabled":""}><i></i><b>${r.name}</b><span class="st">${taken.includes(r.id)?"alındı":"boş"}</span></button>`).join("");
+    $("roles").querySelectorAll("button").forEach(b=>b.firstChild.append(fullBody(b.dataset.r,2)));
+    $("roles").querySelectorAll("button").forEach(b=>b.onclick=()=>{ $("mRole").textContent=""; this.pickRole(b.dataset.r); });
+  },
+  enter(){
+    if(this.joined){ return; } this.joined=true;
+    hideScreens(); document.body.classList.add("playing"); $("hud").classList.remove("hidden");
+    keepAwake(); this.updateMe(); this.bindInput();
+    let last=performance.now();
+    const loop=now=>{ const dt=Math.min(0.05,(now-last)/1000); last=now; this.tick(dt,now); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  },
+  updateMe(){ const r=ROLE[this.role]; $("hMe").innerHTML=`<b style="color:${r.color}">${r.name}</b> · ${this.sikke} sikke · Oda ${this.code}`; },
+  renderTeam(players){
+    const t=$("team"); if(!t.children.length) ROLES.forEach(r=>{ const d=document.createElement("div"); d.style.borderColor=r.color; d.append(portrait(r.id,30)); t.append(d); });
+    ROLES.forEach((r,i)=>{ const p=players.find(q=>q.role===r.id); t.children[i].className=p&&p.on?"":"off"; });
+  },
+  bindInput(){
+    // ekranın herhangi bir yerine basılı tut: karakter o yöne yürür
+    const down=e=>{ if(e.target.closest&&e.target.closest("#signals")) return; this.touch={id:e.pointerId,x:e.clientX,y:e.clientY}; };
+    const move=e=>{ if(this.touch&&this.touch.id===e.pointerId){ this.touch.x=e.clientX; this.touch.y=e.clientY; } };
+    const up=e=>{ if(this.touch&&this.touch.id===e.pointerId) this.touch=null; };
+    addEventListener("pointerdown",down); addEventListener("pointermove",move);
+    addEventListener("pointerup",up); addEventListener("pointercancel",up);
+    document.querySelectorAll("#signals button").forEach(b=>b.onclick=()=>{
+      this.send({t:"sig",s:b.dataset.s}); this.me.sig=b.dataset.s; this.me.sigAt=performance.now();
+    });
+  },
+  tick(dt,now){
+    const r=ROLE[this.role], me=this.me;
+    let dx=0,dy=0;
+    if(this.touch){ // yön, karakterin ekrandaki yerine göre
+      const vx=this.touch.x-innerWidth/2, vy=this.touch.y-innerHeight/2, len=Math.hypot(vx,vy);
+      if(len>24){ dx=vx/len; dy=vy/len; }
+    }
+    const speed=52+r.hiz*3.5;
+    me.moving = dx!==0||dy!==0; me.f=facing(dx,dy,me.f);
+    if(me.moving) moveWithCollision(me,dx*speed*dt,dy*speed*dt);
+    // para toplama isteği (karar oda sahibinde)
+    for(const c of this.coins) if(!this.picking.has(c.id) && Math.hypot(c.x-me.x,c.y-me.y)<12){ this.picking.add(c.id); this.send({t:"pick",id:c.id}); }
+    if(now-this.lastSend>66){ this.lastSend=now; this.send({t:"pos",x:Math.round(me.x),y:Math.round(me.y),m:me.moving,f:me.f}); }
+    // diğerlerini yumuşak taşı
+    for(const o of this.others.values()){ const k=Math.min(1,dt*10); o.x+=(o.tx-o.x)*k; o.y+=(o.ty-o.y)*k; }
+    // çiz
+    const scale=gameScale(), all=[...this.others.values(),{...me,role:this.role,name:this.name,on:true}];
+    const camX=me.x-cv.width/scale/2, camY=me.y-12-cv.height/scale/2;
+    paintScene(camX,camY,scale,0,0,all,this.coins,{...me,role:this.role},now);
+    drawArrows({role:this.role},all,camX,camY,scale);
+    this.drawMini(all,now);
+  },
+  drawMini(all,now){
+    const c=$("mini"), g=c.getContext("2d"); if(now-(this.lm||0)<200) return; this.lm=now;
+    g.drawImage(MINI,0,0);
+    for(const k of this.coins) R(g,"#f0b83e",k.x/T-X0,k.y/T,1,1);
+    for(const p of all){ if(!p.on) continue; const x=p.x/T-X0|0, y=p.y/T|0; R(g,p.role===this.role?"#fff":INK,x-1,y-1,3,3); R(g,ROLE[p.role].color,x,y,1,1); if(p.role!==this.role) R(g,ROLE[p.role].color,x-1,y,3,1),R(g,ROLE[p.role].color,x,y-1,1,3); }
+  },
+};
+
+/* ---------- Başlangıç düğmeleri ---------- */
+if(store.get("marti-host-v2",null)) $("bResume").classList.remove("hidden");
+$("bHost").onclick=()=>Host.start(false);
+$("bResume").onclick=()=>Host.start(true);
+$("bJoin").onclick=()=>{ const s=store.get("marti-client-v2",null); if(s){ $("iCode").value=s.code; $("iName").value=s.name||""; } show("sJoin"); };
+$("bBack").onclick=()=>show("sStart");
+$("bConnect").onclick=()=>{
+  const code=$("iCode").value.trim().toUpperCase(), name=$("iName").value.trim();
+  if(code.length!==4){ $("mJoin").textContent="Kod 4 harfli olmalı."; return; }
+  Client.connect(code,name);
+};
+$("iCode").addEventListener("keydown",e=>{ if(e.key==="Enter") $("iName").focus(); });
+$("iName").addEventListener("keydown",e=>{ if(e.key==="Enter") $("bConnect").click(); });
+
+/* Açılış ekranının arkasında yaşayan şehir */
+(function intro(now){ if(Client.joined||MODE==="host") return; requestAnimationFrame(intro); if(!now||now-(intro.l||0)<40) return; intro.l=now;
+  const s=gameScale(), cx=START.x+430+Math.sin(now/16000)*330, cy=20.5*T;
+  const im=renderScene({x:Math.floor(cx-cv.width/s/2),y:Math.floor(cy-cv.height/s/2),w:Math.ceil(cv.width/s)+1,h:Math.ceil(cv.height/s)+1},[],[],null,now);
+  ctx.setTransform(1,0,0,1,0,0); ctx.imageSmoothingEnabled=false; ctx.drawImage(im,0,0,im.width*s,im.height*s); })();
