@@ -9,6 +9,7 @@ const ROLES = [
   {id:"firca",    name:"Fırça",     color:"#f28cb1", hiz:9},
 ];
 const ROLE = Object.fromEntries(ROLES.map(r=>[r.id,r]));
+const VER = "__VER__";
 const PREFIX = "marti-savaslari-";
 const SIGNAL_TEXT = {follow:"Beni takip et", help:"Yardım!", wait:"Burada bekle"};
 
@@ -63,12 +64,18 @@ function drawArrows(me,players,camX,camY,scale){ // ekran dışındaki arkadaşl
 const PORT=Object.fromEntries(ROLES.map(r=>[r.id,portrait(r.id,30)]));
 const STICK=44; // analog yarıçapı (piksel)
 /* Konumlar için ayrı, kayıp paketi beklemeyen kanal; açılmazsa normal kanal kullanılır */
-function fastChannel(conn,onMsg){ try{ const ch=conn.peerConnection.createDataChannel("hizli",{negotiated:true,id:100,ordered:false,maxRetransmits:0}); ch.onmessage=e=>{ try{ onMsg(JSON.parse(e.data)); }catch(_){} }; conn.fast=ch; }catch(e){ conn.fast=null; } }
-function sendFast(conn,m){ const f=conn.fast; if(f&&f.readyState==="open"){ if(f.bufferedAmount<8000) try{ f.send(JSON.stringify(m)); return; }catch(e){} else return; } try{ if(conn.open) conn.send(m); }catch(e){} }
+function fastChannel(conn,onMsg){ conn.heard=0; conn.acked=0; conn.probe=0;
+  try{ const ch=conn.peerConnection.createDataChannel("hizli",{negotiated:true,id:100,ordered:false,maxRetransmits:0});
+    ch.onmessage=e=>{ let d; try{ d=JSON.parse(e.data); }catch(_){ return; } conn.heard=Date.now(); if(d.ok) conn.acked=Date.now(); if(d.t!=="ping") onMsg(d); }; conn.fast=ch; }catch(e){ conn.fast=null; } }
+// Hızlı kanal ancak karşı taraf "seni oradan duyuyorum" dediği sürece kullanılır; yoksa her şey sağlam kanaldan gider
+function sendFast(conn,m){ const f=conn.fast, now=Date.now(), open=f&&f.readyState==="open", ok=now-(conn.heard||0)<1200?1:0;
+  if(open&&now-(conn.acked||0)<1200){ if(f.bufferedAmount<8000) try{ f.send(JSON.stringify({...m,ok})); return; }catch(e){} else return; }
+  if(open&&now-(conn.probe||0)>300){ conn.probe=now; try{ f.send(JSON.stringify({t:"ping",ok})); }catch(e){} }
+  try{ const dc=conn.dataChannel; if(conn.open&&!(dc&&dc.bufferedAmount>16000)) conn.send(m); }catch(e){} }
 /* Arkadaşın hareketi: gelen noktalar kendi saatiyle saklanır, ağ dalgalanmasına göre ayarlanan küçük bir gecikmeyle oynatılır */
 class Track{
   constructor(){ this.b=[]; this.off=null; this.jit=40; this.delay=120; this.x=this.y=0; this.moving=false; }
-  push(ts,x,y,now){ const n=this.b.length; if(n&&ts<=this.b[n-1].ts) return; const lag=now-ts;
+  push(ts,x,y,now){ let n=this.b.length; if(n&&ts<this.b[n-1].ts-2000){ this.b=[]; this.off=null; } else if(n&&ts<=this.b[n-1].ts) return; n=this.b.length; const lag=now-ts;
     this.off=this.off===null||lag<this.off?lag:this.off+.15; this.jit=Math.max(lag-this.off,this.jit*.995);
     const l=this.b[n-1]; if(l&&Math.hypot(x-l.x,y-l.y)>70) this.b=[]; this.b.push({ts,x,y}); if(this.b.length>40) this.b.shift(); }
   step(now,dt){ const b=this.b; if(!b.length) return; const want=Math.min(400,Math.max(110,75+this.jit*1.15)); this.delay+=(want-this.delay)*Math.min(1,dt*1.5);
@@ -100,7 +107,7 @@ const Host = {
     for(const k in this.state.players) this.state.players[k].on=false;
     this.code=this.state.code; $("hCode").textContent=this.code;
     this.open(0);
-    steady(()=>this.broadcast(),50);
+    steady(()=>this.broadcast(),50); setInterval(()=>this.renderPanel(),2000); $("hVer").textContent="Sürüm "+VER;
     setInterval(()=>this.save(),3000);
     this.renderPanel(); requestAnimationFrame(t=>this.draw(t));
   },
@@ -118,7 +125,7 @@ const Host = {
     });
   },
   accept(c){
-    c.on("open",()=>{ this.conns.set(c.peer,{conn:c,role:null}); fastChannel(c,d=>this.onData(c,d)); this.send(c,{t:"roles",taken:this.takenRoles()}); });
+    c.on("open",()=>{ this.conns.set(c.peer,{conn:c,role:null}); fastChannel(c,d=>this.onData(c,d)); this.send(c,{t:"roles",v:VER,taken:this.takenRoles()}); });
     c.on("data",d=>this.onData(c,d));
     c.on("close",()=>this.drop(c));
     c.on("error",()=>this.drop(c));
@@ -132,6 +139,7 @@ const Host = {
   onData(c,d){
     const e=this.conns.get(c.peer); if(!e||!d||typeof d!=="object") return;
     if(d.t==="join"){
+      if(d.v!==VER){ this.send(c,{t:"deny",reason:"Oyunun yeni sürümü var. Sayfayı yenile.",taken:this.takenRoles()}); this.log("Eski sürümle gelen telefon var, sayfayı yenilesin"); return; }
       const want=d.role, P=this.state.players[want];
       if(!ROLE[want]) return;
       if(P && P.on && P.token!==d.token){ this.send(c,{t:"deny",reason:"Bu rol alınmış.",taken:this.takenRoles()}); return; }
@@ -151,7 +159,7 @@ const Host = {
     if(d.t==="pos"){
       if(!(d.ts>(p.ts||0))) return;   // geç kalan eski paket
       const dist=Math.hypot(d.x-p.x,d.y-p.y);
-      if(dist<60 && !solid(d.x>>4,d.y>>4)){ p.x=d.x; p.y=d.y; p.ts=d.ts; p.moving=!!d.m; p.f=d.f&3; }
+      if(dist<60 && !solid(d.x>>4,d.y>>4)){ p.x=d.x; p.y=d.y; p.ts=d.ts; p.moving=!!d.m; p.f=d.f&3; p.seen=Date.now(); }
       else if(Date.now()-(p.fixAt||0)>150){ p.fixAt=Date.now(); this.send(c,{t:"fix",x:p.x,y:p.y}); }
     } else if(d.t==="door"){
       const n=doorNear(p.x,p.y), q=n&&n.id===d.id&&ROOMS.find(k=>k.id===d.id); if(!q) return;
@@ -178,7 +186,7 @@ const Host = {
   save(){ this.state.savedAt=Date.now(); store.set("marti-host-v2",this.state); },
   renderPanel(){
     $("hPlayers").innerHTML = ROLES.map(r=>{ const p=this.state.players[r.id];
-      const st = !p?"boş":p.on?"bağlı":"koptu";
+      const st = !p?"boş":!p.on?"koptu":Date.now()-(p.seen||0)>3000?"bağlı, hareket gelmiyor":"bağlı";
       return `<li class="${p&&p.on?"":"off"}"><span class="dot" style="background:${r.color}"></span><b>${r.name}</b>&nbsp;<span>${p&&p.name?p.name:""}</span><span style="margin-left:auto">${st} · ${this.state.sikke[r.id]||0} sikke</span></li>`; }).join("");
   },
   draw(now){
@@ -206,8 +214,8 @@ const Client = {
   connect(code,name){
     MODE="client"; this.code=code; this.name=name;
     const saved=store.get("marti-client-v2",null);
-    this.tok = (saved && saved.code===code) ? saved.tok : token();
-    this.role = (saved && saved.code===code) ? saved.role : null;
+    this.tok = (saved && saved.code===code && saved.tok) ? saved.tok : token();
+    this.role = (saved && saved.code===code && saved.role) || null;
     $("mJoin").textContent="Bağlanıyor…";
     peerReady(()=>{
       if(!this.peer || this.peer.destroyed){
@@ -228,10 +236,14 @@ const Client = {
     $("hNet").textContent="Bağlantı koptu, yeniden bağlanıyor…"; $("hNet").className="pill";
     if(this.retry++<20) setTimeout(()=>{ if(!this.conn||!this.conn.open) this.connect(this.code,this.name); },2000);
   },
-  pickRole(role){ this.role=role; this.send({t:"join",role,name:this.name,token:this.tok}); },
+  pickRole(role){ this.role=role; this.send({t:"join",v:VER,role,name:this.name,token:this.tok}); },
   send(m){ try{ if(this.conn&&this.conn.open) this.conn.send(m); }catch(e){} },
   onData(d){
     if(d.t==="roles"){
+      if(d.v&&d.v!==VER){ // Mac başka sürümde: önce kendimizi tazele, yine farklıysa haber ver
+        let was=null; try{ was=sessionStorage.getItem("v"); sessionStorage.setItem("v",d.v); }catch(e){}
+        if(was!==d.v){ store.set("marti-client-v2",{...(store.get("marti-client-v2",{})||{}),code:this.code,name:this.name}); location.replace(location.pathname+"?v="+d.v+"&oda="+this.code); return; }
+        $("mJoin").textContent="Mac'teki oyun eski sürümde. Mac'te sayfayı yenile."; return; }
       // daha önce bu odada rol aldıysak doğrudan geri dön
       if(this.role){ this.pickRole(this.role); return; }
       this.showRoles(d.taken);
@@ -266,6 +278,7 @@ const Client = {
   },
   enter(){
     if(this.joined){ return; } this.joined=true;
+    if(document.activeElement) document.activeElement.blur(); scrollTo(0,0);
     hideScreens(); document.body.classList.add("playing"); $("hud").classList.remove("hidden");
     keepAwake(); this.updateMe(); this.bindInput();
     let last=performance.now();
@@ -324,6 +337,10 @@ const Client = {
   },
 };
 
+/* iPhone çift dokunma / iki parmak yakınlaştırması ve uzun basma büyüteci kapalı */
+for(const ev of ["gesturestart","gesturechange","dblclick","contextmenu"]) document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+for(const ev of ["touchstart","touchmove","touchend"]) document.addEventListener(ev,e=>{ if(document.body.classList.contains("playing")||e.touches.length>1) if(e.cancelable) e.preventDefault(); },{passive:false});
+
 /* ---------- Başlangıç düğmeleri ---------- */
 if(store.get("marti-host-v2",null)) $("bResume").classList.remove("hidden");
 $("bHost").onclick=()=>Host.start(false);
@@ -343,3 +360,5 @@ $("iName").addEventListener("keydown",e=>{ if(e.key==="Enter") $("bConnect").cli
   const s=gameScale(), cx=START.x+430+Math.sin(now/16000)*330, cy=20.5*T;
   const im=renderScene({x:Math.floor(cx-cv.width/s/2),y:Math.floor(cy-cv.height/s/2),w:Math.ceil(cv.width/s)+1,h:Math.ceil(cv.height/s)+1},[],[],null,now);
   ctx.setTransform(1,0,0,1,0,0); ctx.imageSmoothingEnabled=false; ctx.drawImage(im,0,0,im.width*s,im.height*s); })();
+
+{ const q=new URLSearchParams(location.search).get("oda"); if(q){ $("bJoin").click(); $("iCode").value=q; Client.connect(q,$("iName").value); } }
