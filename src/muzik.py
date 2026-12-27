@@ -56,7 +56,7 @@ def zil(s=.05):
     t=np.arange(int(.12*SR))/SR; return fade(hp(R.normal(0,1,len(t)),6500)*np.exp(-t/s*1.5),.001,.02)*.4
 def alkis():
     t=np.arange(int(.25*SR))/SR; e=sum((t>d)*np.exp(-(t-d)*(200 if d<.02 else 26))*(1 if d<.02 else .7) for d in(0,.011,.021)); return fade(bp(R.normal(0,1,len(t)),900,3200)*e,.001,.03)*.7
-BAS=dict(okul=.5,kavga=.72,iz=.35,giris=.2)
+BAS=dict(sabah=.45,okul=.5,kavga=.72,iz=.35,giris=.2)
 class Parca:
     def __init__(s,sec,kuyruk): s.L=sec; s.n=int((sec+kuyruk)*SR); s.k=np.zeros((2,s.n)); s.e=np.zeros((2,s.n))
     def koy(s,t,y,g=1,pan=0,yan=.2):
@@ -146,4 +146,17 @@ def giris():                                                            # açıl
             P.koy(t,davul(),.34*g,0,.45); P.koy(t+v*5,davul(),.16*g,0,.45)
     P.ezgi(ney,bar,v,'A4:5 G4 F4 G4 | F4:3 E4 D4:4 | E4:3 F4 G4:3 E4 | F4:2 E4:2 D4:4 | G4:3 A4 Bb4:3 A4 | A4:4 G4 F4 E4:2 | E4:2 F4 E4 C#4:4 | D5:4 C5:2 Bb4:2 | Bb4:3 A4 G4:4 | A4:3 G4 F4 E4 F4:2 | D4:7 -',.36,.08,.75,.015)
     P.yaz('giris',-20,2.8)
-for f in (okul,kavga,iz,giris): f()
+def sabah():                                                            # Cihangir sabahı: 6/8, hafif yürüyüş
+    v=60/78/2*.5*2; v=0.3846154/1.0; bar=6*v/1.0; P=Parca(20*bar,3); ak='Dm Dm C C Gm Gm Dm Dm Bb Bb F F Gm A Dm Dm Bb C Dm Dm'.split()
+    for i,a in enumerate(ak):
+        t=i*bar; N=AK[a].split()
+        for j,k in enumerate([0,2,3,1,3,2]): P.koy(t+j*v+R.normal(0,.005),ud(N[k],v*1.5),.22 if j in(0,3) else .13,-.4,.35)
+        P.koy(t,bas(KOK[a],v*2.6),.42,0,.03); P.koy(t+3*v,bas(N[1].replace('3','2') if N[1][-1]=='3' else N[1],v*2),.26,0,.03)
+        if i>=4:
+            for j,q,g in((0,dum(),.26),(2,tek(),.1),(3,tek(),.15),(5,ka(),.11)): P.koy(t+j*v+R.normal(0,.004),q,g,.2,.16)
+        if i>=8: P.koy(t,yay(N[1:],bar,.9,1000),.1,0,.35)
+    P.ezgi(ney,4*bar,v,'D5:3 C5:2 Bb4 | A4:4 G4:2 | A4:3 F4:2 G4 | A4:6 | D5:2 F5 E5:2 D5 | C5:4 Bb4:2 | A4:3 C5:3 | A4:6 | Bb4:2 A4 G4:2 F4 | E4:3 C#4:3 | D4:6 | -:6',.24,.1,.55)
+    P.ezgi(saz,0,v,'-:6 | D4 E4 F4 A4:3 | -:6 | G4 F4 E4 G4:3 | -:6 | Bb4 A4 G4 D4:3 | -:6 | F4 E4 D4 A3:3 | -:6 | D4 F4 Bb4 F4:3 | -:6 | C4 F4 A4 F4:3 | -:6 | E4 G4 A4 C#4:3 | D4:6 | -:6 | F4 D4 F4 Bb4:3 | E4 C4 E4 G4:3 | F4 E4 D4 A3 D4 E4 | D4:6',.3,.3,.3)
+    P.yaz('sabah',-21,1.9)
+import os as _o
+for f in ([sabah] if _o.environ.get('YALNIZ')=='sabah' else (okul,kavga,iz,giris,sabah)): f()

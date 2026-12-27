@@ -1,6 +1,6 @@
 /* Sesler. Müzikler okul/ses/*.mp3 (kaynak: muzik.py), efektler burada anında üretilir. mod: 2 müzik+efekt, 1 sadece efekt, 0 kapalı */
 const SES={c:null,mod:2,ad:"",calan:null,buf:{},son:{},
-  BOY:{okul:43.6364,kavga:34.128,iz:44.2105,giris:48},
+  BOY:{okul:43.6364,kavga:34.128,iz:44.2105,giris:48,sabah:46.1538},
   ac(){ if(!this.mod)return; if(!this.c){const A=window.AudioContext||window.webkitAudioContext;if(!A)return;try{if(navigator.audioSession)navigator.audioSession.type="playback";}catch(e){}
       const c=this.c=new A();const k=c.createDynamicsCompressor();k.threshold.value=-14;k.ratio.value=5;k.connect(c.destination);this.fx=c.createGain();this.fx.gain.value=.55;this.fx.connect(k);this.mz=c.createGain();this.mz.connect(k);
       const n=c.sampleRate,b=this.gur=c.createBuffer(1,n,n),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;this.ayar();}
@@ -45,6 +45,7 @@ const SESLER={
   kapi(g,r){this.tin(120*r,60,.12,.9*g);this.his(500*r,1.2,.09,.7*g);this.tin(300,420,.2,.07*g,"sawtooth",.05);this.his(1700,3,.04,.5*g,.22);},
   kilit(g){this.his(2600,5,.03,1*g);this.his(3400,5,.03,1*g,.14);this.tin(420,300,.08,.4*g,"square",.3);this.his(1500,2,.07,1*g,.3);},
   dugme(g){this.his(2100,3,.02,.4*g);this.tin(520,430,.04,.2*g,"triangle");},
+  islik(g){this.tin(1500,2300,.28,.3*g);this.tin(2300,1700,.3,.3*g,"sine",.3);},
   marti(g,r){for(const [t,a,b,s] of [[0,1250,1750,.09],[.09,1750,980,.26],[.42,1150,1500,.07],[.49,1500,900,.2]]){this.tin(a*r,b*r,s,.16*g,"sawtooth",t);this.tin(a*r*1.5,b*r*1.5,s,.07*g,"square",t);}},
   kedi(g,r){this.his(5200,.8,.5,.6*g,0,"highpass");this.tin(700*r,980*r,.2,.12*g,"sawtooth",.5);this.tin(980*r,520*r,.35,.12*g,"sawtooth",.7);},
   siyah(g){this.tin(70,28,1.6,1.6*g);this.his(300,.6,1.2,1*g,0,"lowpass",60);this.his(3000,.7,.08,.8*g);},
@@ -52,7 +53,7 @@ const SESLER={
 };
 SESLER.dalga=function(g){const c=this.c,q=c.currentTime,o=c.createBufferSource(),v=c.createGain(),z=c.createBiquadFilter();o.buffer=this.gur;o.loop=true;z.type="lowpass";z.frequency.setValueAtTime(260,q);z.frequency.linearRampToValueAtTime(900,q+1.3);z.frequency.linearRampToValueAtTime(240,q+3.4);v.gain.setValueAtTime(0,q);v.gain.linearRampToValueAtTime(g,q+1.3);v.gain.linearRampToValueAtTime(0,q+3.5);o.connect(z);z.connect(v);v.connect(this.fx);o.start(q);o.stop(q+3.6);};
 /* hangi anda hangi müzik */
-SES.sec=(ph,o,kacti)=>SES.muzik(kacti&&["kavga","kayip","bitti"].includes(ph)?"":ph==="giris"||ph==="son"||ph==="bitti"?"giris":ph==="kavga"||ph==="kayip"||(ph==="tepsi"&&o==="yemekhane")?"kavga":["rihtim","toplan","ses","serbest"].includes(ph)?"iz":"okul");
+SES.sec=(ph,o,kacti)=>SES.muzik(P2[ph]?(ph==="gecis"||ph==="ara"?"giris":["kogus","kuleonu"].includes(o)?"iz":"sabah"):kacti&&["kavga","kayip","bitti"].includes(ph)?"":ph==="giris"||ph==="son"||ph==="bitti"?"giris":ph==="kavga"||ph==="kayip"||(ph==="tepsi"&&o==="yemekhane")?"kavga":["rihtim","toplan","ses","serbest"].includes(ph)?"iz":"okul");
 /* oyun olayı → efekt (telefon kendi odasını, Mac ekrandaki odayı duyar) */
 SES.olay=(e,p,m,O,mine,oda)=>{const S=(k,g=1,t=0)=>t?setTimeout(()=>SES.cal(k,g),t*1000):SES.cal(k,g),k=e.k,g=!mine||p===mine?1:.6;
   if(k==="duyuru")return S("gong",.9);if(k==="splash")return S("pat",1.1);if(O!==oda){if(k==="gurultu"&&e.g>=12)S("duvar",.45);return;}
@@ -62,12 +63,13 @@ SES.olay=(e,p,m,O,mine,oda)=>{const S=(k,g=1,t=0)=>t?setTimeout(()=>SES.cal(k,g)
   else if(k==="raf"){S("raf",1);S("sangir",.8,.42);}
   else if(k==="konuk"){if(e.kim==="kedi")S("kedi",.9);else if(e.kim==="karga")S("marti",.7);}
   else if(k==="cop")S("savur",.3);
+  else if(k==="duduk"){S("islik",1);}
   else if(k==="hasar")S("acit",p===mine?1:.45);
   else if(k==="yazi"){const w=e.w||"";S(/KİLİT/.test(w)?"kilit":/SİKKE/.test(w)?"sikke":/YOLU|BEKLE|BİTİR|KİLİTLİ/.test(w)?"dugme":"is",.8*g);}
   else if(k==="gurultu")S(/ŞANGIR/.test(e.w||"")?"sangir":"pat",1);
   else if(k==="soz"&&m&&m.id==="marti"){const n=performance.now();if(n-(SES.mt||-9e9)>6500){SES.mt=n;S("marti",.4);}} };
 /* adımlar, kapı, dalga, uzak martı */
-SES.yuru=(L,me,dt)=>{if(!SES.c||!SES.mod||!me)return;const zem=me.o==="atolye"?"tahta":me.o==="rihtim"?"tas":"adim";
+SES.yuru=(L,me,dt)=>{if(!SES.c||!SES.mod||!me)return;const zem=ROOMS[me.o]&&ROOMS[me.o].zem||(me.o==="atolye"?"tahta":me.o==="rihtim"?"tas":"adim");
   if(SES.o!==me.o){if(SES.o&&!me.kacti)SES.cal("kapi",.6);SES.o=me.o;}
   for(const v of L){if(v.o!==me.o||v.down||v.st==="down"){v.sx=undefined;continue;}if(v.sx===undefined){v.sx=v.x;v.sy=v.y;v.sd=0;continue;}const l=Math.hypot(v.x-v.sx,(v.y-v.sy)*1.6);v.sx=v.x;v.sy=v.y;if(l>90)continue;v.sd+=l;if(l<.05){v.sd=Math.min(v.sd,30);continue;}if(v.sd>=54){v.sd=0;const u=Math.hypot(v.x-me.x,v.y-me.y);SES.cal(zem,v===me?.5:.3*Math.max(0,1-u/520));}}
   SES.dz=(SES.dz||0)-dt;if(SES.dz<0){SES.dz=3+Math.random()*1.6;if(me.o==="rihtim"){SES.cal("dalga",.16);if(Math.random()<.3)SES.cal("marti",.08);}}};
