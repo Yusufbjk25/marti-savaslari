@@ -3,7 +3,7 @@ D=os.path.dirname(os.path.abspath(__file__)); r=lambda n:open(D+"/"+n).read()
 h=r("okul.html").replace("/*FONT*/",r("font.css")); js=r("okul.js"); G=r("game.js"); d3=open(D+"/../deneme3/index.html").read()
 cut=lambda s,a,b:s[s.index(a):s.index(b)]
 net=cut(G,"/* Konumlar için ayrı","const facing=")+cut(G,"/* Mac'te sekme arkada","/* ====")
-js=js.replace("//NET//",net.replace(">70) this.b=[]",">170) this.b=[]")).replace("//WALK//",cut(d3,"const WALK=","const inPoly"))
+js=js.replace("//NET//",net.replace(">70) this.b=[]",">170) this.b=[]")).replace("//NPC//",r("npc.js")).replace("//WALK//",cut(d3,"const WALK=","const inPoly"))
 png=[D+"/../"+k+"/"+f for k in("atolye","okul") for f in sorted(os.listdir(D+"/../"+k)) if f.endswith(".png")]
 ver=hashlib.sha1((h+js+"".join(hashlib.sha1(open(f,"rb").read()).hexdigest() for f in png)).encode()).hexdigest()[:6]
 open(D+"/../okul/index.html","w").write(h+'<script>\n"use strict";\n'+js.replace("__VER__",ver)+"</script></body></html>\n"); print("surum",ver)
