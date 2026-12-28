@@ -115,7 +115,7 @@ const KIMI={
  vapur:["haritaci","Karaköy'den kalkan tarifesiz vapur mu? Annem olsa saatini bile bilirdi."],simit:["lafebesi","Bir simitle açılmayacak kapı yok yani. Bunu bana bırakın."],isaret:["elicabuk","Karga işareti mi? Ben o şekli bir yerden biliyorum."],
  merdiven:["haritaci","Biliyordum! Eski krokide vardı, bir türlü bulamamıştım."],kule:["haritaci","Galata'nın ışığı hep yanıyorsa içeride nöbet de hiç bitmiyordur."],afis:["firca","Altındaki benim resmim. Silindi sanıyordum."],
  manset:["firca","Duvara iki kelime yazmak benim için beş dakika."],dolap:["elicabuk","O dolapların kilidi kırık değil. Anahtarla açmışlar."],yuz:["firca","Ben o yüzü yüz kere çizdim. Gözüm kapalı da çizmemeyi öğreniyorum."]};
-const NPCM=Object.fromEntries(NPCLER.map(n=>[n.id,n])), npcVar=(n,ph)=>!KONUK.has(n.id)&&(!n.p2||(!!P2[ph]&&(!n.sart||!!((MODE==="host"?Host.y2:Client.y2)||{})[n.sart])))&&!(n.kac&&["ses","kavga","kayip"].includes(ph));
+const NPCM=Object.fromEntries(NPCLER.map(n=>[n.id,n])), npcVar=(n,ph)=>P2[ph]===2?finVar(n):!KONUK.has(n.id)&&(!n.p2||(!!P2[ph]&&(!n.sart||!!((MODE==="host"?Host.y2:Client.y2)||{})[n.sart])))&&!(n.kac&&["ses","kavga","kayip"].includes(ph));
 /* Hikayenin başında herkesin konuşması gereken tek kişi */
 const ZOR={kavgaci:"burak",lafebesi:"burak",metalci:"kerem",firca:"feride",haritaci:"riza",cansimidi:"cem",elicabuk:"elif"};
 /* Defterde bir cümle yanınca: hangi sahnede ve odada, ne işe yarar, nerede kullanılır */

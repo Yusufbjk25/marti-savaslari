@@ -105,7 +105,7 @@ function simitCiz(x,y,r){g.lineWidth=r*.75;g.strokeStyle="#140d12";g.beginPath()
 /* ---------- Okul planı (harita ekranı) ---------- */
 const PLAN={atolye:[108,216],koridor:[314,184],yemekhane:[234,76],kantin:[440,76],rihtim:[520,216]};
 const PLAN2={dukkan:[84,98],cikmaz:[84,226],yokus:[226,98],meydan:[226,226],eczane:[368,98],kuleonu:[368,226],carsi:[556,232],cati:[512,98]};
-const YERP=o=>o==="kogus"?{P:{kogus:[320,170]},k:.36}:PLAN2[o]?{P:PLAN2,k:.142}:{P:PLAN,k:.205};
+const YERP=o=>finPlan(o)?finPlan(o):o==="kogus"?{P:{kogus:[320,170]},k:.36}:PLAN2[o]?{P:PLAN2,k:.142}:{P:PLAN,k:.205};
 function planCiz(c,me,L,hedef,yol,notlar){const q=c.getContext("2d"),{P,k}=YERP(me.o),now=performance.now();if(hedef&&!P[hedef[0]])hedef=null;q.setTransform(c.width/640,0,0,c.width/640,0,0);q.fillStyle="#131b28";q.fillRect(0,0,640,360);const T=(o,x,y)=>{if(o==="rihtim"){x=204+(x-222)*.945;y=28+y*.935;}return [P[o][0]+(x-672)*k,P[o][1]+(y-382)*k];};
  if(P===PLAN2){q.strokeStyle="#5a6c86";q.lineWidth=5;q.setLineDash([10,6]);q.beginPath();q.moveTo(262,272);q.quadraticCurveTo(400,350,500,262);q.stroke();q.setLineDash([]);mYazi(q,"Galata Köprüsü",400,338,12,"#9fb0c4");}
  for(const o of Object.keys(P).sort((a,b)=>P[a][1]-P[b][1])){const H=[[204,262],[672,28],[1140,262],[1140,492],[672,735],[204,492]].map(([x,y])=>[P[o][0]+(x-672)*k,P[o][1]+(y-382)*k]);q.save();q.beginPath();for(const p of H)q.lineTo(...p);q.closePath();q.fillStyle="#0a0e16";q.fill();q.save();q.clip();q.globalAlpha=me.o===o?1:.62;q.imageSmoothingEnabled=true;if(ROOMS[o].im)q.drawImage(ROOMS[o].im,...T(o,0,0),1344*k*(o==="rihtim"?.945:1),756*k*(o==="rihtim"?.935:1));q.restore();q.strokeStyle=hedef&&hedef[0]===o?"#ffd23f":"#4a5a78";q.lineWidth=2;q.stroke();q.restore();}
