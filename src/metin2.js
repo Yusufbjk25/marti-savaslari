@@ -26,7 +26,7 @@ const GORDU=["Arka kapının kilidi pas içinde. Önünde nöbetçi yok.","Nöbe
 
 /* ---------- Yeni küçük oyunlar ---------- */
 MINI.laf.R=LAF;
-const lafYap=(ad,yuz,R,ek)=>({...MINI.laf,ad,yuz,R,...ek});
+const lafYap=(ad,yuz,R,ek)=>({...MINI.laf,boy:20,ad,yuz,R,...ek});
 MINI.nobet=lafYap("Nöbetçi martı","marti",NOBET); MINI.nuri=lafYap("Nuri Usta","nuri",NURI); MINI.sorgu=lafYap("Subay martı","marti",SORGU); MINI.haber=lafYap("Genç Karga","karga",HABER);
 /* ihlamur doldur: basılı tut, çizgide bırak */
 MINI.dok={...MINI.sargi,ad:"Ihlamur doldur",yar:"Basılı tut, çizgiye gelince bırak.",
