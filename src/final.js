@@ -52,6 +52,7 @@ const ISF={
   {id:"i_zey",ph:"gece",q:"ZEYNEP'E MORAL VER",a:"Ayakta zor duruyor, konuşmuyor",yer:[["iskele",728,606]],t:"YANINA GİT",soh:"zeyn"},
   {id:"i_ofke",ph:"gece",q:"ÖFKENİ TUT",a:"Bir martı Arda'yla dalga geçiyor. Şimdi vurursan plan biter",yer:[["iskele",820,520]],t:"NEFES AL",m:"ofke",n:3,w:["Bir","İki","Üç. Şimdi değil"]},
   {id:"i_islik",ph:"gece",kos:"balikta",bek:"SESSİZCE BEKLE",ba:"Arkadaşların kulede seni arıyor. Zeynep'le, Arda'yla konuş",q:"ISLIK ÇAL",a:"Balıkhanenin camında ışık var. Belki onlardır",yer:[["iskele",520,470]],t:"ISLIK ÇAL",n:3,w:["Fiuuu!","Fiuuu!","Camdaki ışık iki kere söndü"],ara:3500},
+  {id:"i_ekip",ph:"gece",q:"ARDA'YA EKİBİ ANLAT",a:"Camdaki ışığın kim olduğunu soruyor",yer:[["iskele",850,530]],t:"ANLAT",soh:"kekip"},
   {id:"s_dur",ph:"iskele",q:"KIPIRDAMA",a:"Eli çabuk kelepçeni açacak. Elini sabit tut",yer:[["iskele",846,496]],t:"SABİT DUR",m:"dur",n:1}],
  haritaci:[
   {id:"f_fener",ph:"baskin",q:"FENERİN ARKASINDAN GEÇ",a:"Devriyenin ışığını çöz, ekip rahat dolansın",yer:[["kuleonu",560,470]],t:"DUVARA YASLAN",m:"fener",n:2,w:["Yarısı tamam","Gölgeyi buldun"]},
